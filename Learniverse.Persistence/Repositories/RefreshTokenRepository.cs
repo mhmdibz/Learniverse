@@ -76,4 +76,38 @@ public sealed class RefreshTokenRepository : IRefreshTokenRepository
                         (string?)null),
                 cancellationToken);
     }
+
+    public Task<int> RevokeActiveByUserIdAsync(
+        string userId,
+        DateTime utcNow,
+        CancellationToken cancellationToken)
+    {
+        return _context.RefreshTokens
+            .Where(refreshToken =>
+                refreshToken.UserId == userId &&
+                refreshToken.RevokedAtUtc == null &&
+                refreshToken.ExpiresAtUtc > utcNow &&
+                refreshToken.AbsoluteExpiresAtUtc > utcNow)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(
+                        refreshToken => refreshToken.RevokedAtUtc,
+                        utcNow)
+                    .SetProperty(
+                        refreshToken => refreshToken.ReplacedByTokenHash,
+                        (string?)null),
+                cancellationToken);
+    }
+
+    public Task<int> DeleteExpiredOrRevokedBeforeAsync(
+        DateTime cutoffUtc,
+        CancellationToken cancellationToken)
+    {
+        return _context.RefreshTokens
+            .Where(refreshToken =>
+                refreshToken.ExpiresAtUtc < cutoffUtc ||
+                (refreshToken.RevokedAtUtc.HasValue &&
+                 refreshToken.RevokedAtUtc.Value < cutoffUtc))
+            .ExecuteDeleteAsync(cancellationToken);
+    }
 }

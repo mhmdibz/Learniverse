@@ -42,6 +42,8 @@ public sealed class RefreshTokenConfiguration
         builder.HasIndex(token => token.TokenHash)
             .IsUnique();
 
+        builder.HasIndex(token => token.ExpiresAtUtc);
+
         builder.HasIndex(token => token.FamilyId);
 
         builder.HasIndex(token => new

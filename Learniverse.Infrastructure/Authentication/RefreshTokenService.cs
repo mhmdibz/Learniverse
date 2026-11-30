@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Learniverse.Application.Exceptions;
 using Learniverse.Application.Interfaces.Common;
 using Learniverse.Application.Interfaces.Identity;
 using Learniverse.Application.Interfaces.Repositories;
@@ -96,12 +97,12 @@ public sealed class RefreshTokenService : IRefreshTokenService
 
         if (tokenRecord.RevokedAtUtc is not null)
         {
-            await _refreshTokenRepository.RevokeActiveFamilyAsync(
-                tokenRecord.FamilyId,
+            await _refreshTokenRepository.RevokeActiveByUserIdAsync(
+                tokenRecord.UserId,
                 now,
                 cancellationToken);
 
-            return null;
+            throw new AuthenticationFailedException();
         }
 
         if (!tokenRecord.IsUsableAt(now))

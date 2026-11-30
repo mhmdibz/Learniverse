@@ -55,6 +55,7 @@ public static class DependencyInjection
         services.AddScoped<IRefreshTokenService, RefreshTokenService>();
 
         services.AddHostedService<PaymentExpirationBackgroundService>();
+        services.AddHostedService<RefreshTokenCleanupService>();
 
         services.AddOptions<PaymobOptions>()
             .BindConfiguration(PaymobOptions.SectionName);

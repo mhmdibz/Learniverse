@@ -352,8 +352,9 @@ The API issues short-lived JWT access tokens. Clients need a way to renew an aut
 
 - Issue a cryptographically random opaque refresh token after successful login. Store only its SHA-256 hash in a `RefreshTokens` table linked to the Identity user.
 - Support multiple device sessions by assigning each login a separate token family. Rotate the refresh token on every successful refresh and invalidate the token that was presented.
-- Set a 14-day inactivity expiration and a 30-day absolute session lifetime. Rotation does not extend the session beyond its absolute expiration.
-- Detect reuse of a revoked token and revoke the active tokens in its family. Use optimistic concurrency through a SQL Server `rowversion` column to prevent concurrent refresh requests from both succeeding.
+- Set a 7-day inactivity expiration and a 30-day absolute session lifetime. Rotation does not extend the session beyond its absolute expiration.
+- Detect reuse of a revoked token, revoke all active refresh tokens for that user, and return an authentication failure. Use optimistic concurrency through a SQL Server `rowversion` column to prevent concurrent refresh requests from both succeeding.
+- Retain expired or revoked refresh-token records for 30 days before cleanup. Run cleanup every six hours in a hosted service and delete eligible records from the database.
 - Send the refresh token only in the `__Host-LearniverseRefreshToken` cookie with `HttpOnly`, `Secure`, `SameSite=Strict`, and `Path=/`. Keep the access token in the login/refresh JSON response.
 - Expose anonymous `POST /api/auth/refresh` and `POST /api/auth/logout` endpoints because refresh and logout are authorized by the cookie. Apply IP-based Rate Limiting to both.
 - Revoke a user's active refresh tokens in the same transaction as a successful password reset. Logout revokes the presented refresh token and clears its cookie.
@@ -363,7 +364,7 @@ The API issues short-lived JWT access tokens. Clients need a way to renew an aut
 - A database migration creates the refresh-token table. The API applies pending migrations at startup.
 - Refresh tokens are not exposed to browser JavaScript. A future browser client must send the cookie with requests; a frontend hosted on a different site may require revisiting the cookie, CORS, and CSRF policy.
 - Logout and password reset revoke refresh tokens, but already-issued access JWTs remain usable until their configured expiration (currently 60 minutes).
-- Reusing a rotated token revokes the whole token family, which can require that device to sign in again.
+- Reusing a rotated token revokes all active refresh-token sessions for that user, requiring the user to sign in again on each device.
 
 ---
 
