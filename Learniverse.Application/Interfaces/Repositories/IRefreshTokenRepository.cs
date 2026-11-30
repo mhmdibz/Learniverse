@@ -25,4 +25,13 @@ public interface IRefreshTokenRepository
         Guid familyId,
         DateTime utcNow,
         CancellationToken cancellationToken);
+
+    Task<int> RevokeActiveByUserIdAsync(
+        string userId,
+        DateTime utcNow,
+        CancellationToken cancellationToken);
+
+    Task<int> DeleteExpiredOrRevokedBeforeAsync(
+        DateTime cutoffUtc,
+        CancellationToken cancellationToken);
 }

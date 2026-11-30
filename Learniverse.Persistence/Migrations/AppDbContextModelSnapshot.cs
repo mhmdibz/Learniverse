@@ -337,6 +337,8 @@ namespace Learniverse.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ExpiresAtUtc");
+
                     b.HasIndex("FamilyId");
 
                     b.HasIndex("TokenHash")
