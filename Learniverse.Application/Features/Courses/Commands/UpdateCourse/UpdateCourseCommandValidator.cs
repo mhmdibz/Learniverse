@@ -20,7 +20,9 @@ public sealed class UpdateCourseCommandValidator
 
         RuleFor(x => x.Description)
             .NotEmpty()
-            .WithMessage("Course description is required.");
+            .WithMessage("Course description is required.")
+            .MaximumLength(2000)
+            .WithMessage("Course description must not exceed 2000 characters.");
 
         RuleFor(x => x.Price)
             .GreaterThanOrEqualTo(0)

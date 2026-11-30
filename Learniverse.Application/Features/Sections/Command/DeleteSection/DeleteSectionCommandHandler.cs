@@ -33,6 +33,14 @@ namespace Learniverse.Application.Features.Sections.Command.DeleteSection
             if (course is null)
                 throw new NotFoundException(nameof(Course), request.CourseId);
             _courseAuthorizationService.EnsureCanModify(course);
+
+            if (!course.Sections.Any(section => section.Id == request.SectionId))
+            {
+                throw new NotFoundException(
+                    nameof(Section),
+                    request.SectionId);
+            }
+
             var deletedBy = _currentUserService.UserId;
 
             course.DeleteSection(

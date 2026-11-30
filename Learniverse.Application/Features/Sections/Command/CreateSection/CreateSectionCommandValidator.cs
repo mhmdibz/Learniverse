@@ -22,7 +22,9 @@ public sealed class CreateSectionCommandValidator
 
         RuleFor(x => x.Description)
             .NotEmpty()
-            .WithMessage("Section description is required.");
+            .WithMessage("Section description is required.")
+            .MaximumLength(2000)
+            .WithMessage("Section description cannot exceed 2000 characters.");
 
         RuleFor(x => x.Order)
             .GreaterThanOrEqualTo(1)
