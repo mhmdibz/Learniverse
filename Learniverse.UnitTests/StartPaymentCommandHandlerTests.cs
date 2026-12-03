@@ -267,4 +267,64 @@ public sealed class StartPaymentCommandHandlerTests
         unitOfWork.Verify(work => work.RollbackTransactionAsync(
             It.IsAny<CancellationToken>()), Times.Never);
     }
+
+    [Fact]
+    public async Task Handle_WhenStudentAlreadyHasCourseAccess_RejectsBeforeCreatingPayment()
+    {
+        const string studentId = "student-1";
+        var cancellationToken = CancellationToken.None;
+
+        var course = Course.Create(
+            "Paid course",
+            "Course description",
+            100m,
+            "instructor-1",
+            Guid.NewGuid());
+        course.AddSection("Section 1", "Section description", 1);
+        course.Publish();
+
+        var courseRepository = new Mock<ICourseRepository>(MockBehavior.Strict);
+        courseRepository
+            .Setup(repository => repository.GetPublishedByIdAsync(
+                course.Id,
+                cancellationToken))
+            .ReturnsAsync(course);
+
+        var enrollmentRepository = new Mock<IEnrollmentRepository>(MockBehavior.Strict);
+        enrollmentRepository
+            .Setup(repository => repository.HasAccessAsync(
+                studentId,
+                course.Id,
+                cancellationToken))
+            .ReturnsAsync(true);
+
+        var paymentRepository = new Mock<IPaymentRepository>(MockBehavior.Strict);
+        var paymentGateway = new Mock<IPaymentGateway>(MockBehavior.Strict);
+        var currentUserService = new Mock<ICurrentUserService>(MockBehavior.Strict);
+        currentUserService
+            .SetupGet(service => service.UserId)
+            .Returns(studentId);
+        var identityService = new Mock<IIdentityService>(MockBehavior.Strict);
+        var unitOfWork = new Mock<IUnitOfWork>(MockBehavior.Strict);
+
+        var handler = new StartPaymentCommandHandler(
+            courseRepository.Object,
+            enrollmentRepository.Object,
+            paymentRepository.Object,
+            paymentGateway.Object,
+            currentUserService.Object,
+            identityService.Object,
+            unitOfWork.Object);
+
+        var exception = await Assert.ThrowsAsync<ConflictException>(
+            () => handler.Handle(
+                new StartPaymentCommand(course.Id, "0123456789"),
+                cancellationToken));
+
+        Assert.Contains("already enrolled", exception.Message);
+        paymentRepository.VerifyNoOtherCalls();
+        paymentGateway.VerifyNoOtherCalls();
+        identityService.VerifyNoOtherCalls();
+        unitOfWork.VerifyNoOtherCalls();
+    }
 }
