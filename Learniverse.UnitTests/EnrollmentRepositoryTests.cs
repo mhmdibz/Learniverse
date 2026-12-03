@@ -117,6 +117,45 @@ public sealed class EnrollmentRepositoryTests
         Assert.Null(result[1].CompletedAtUtc);
     }
 
+    [Fact]
+    public async Task GetByStudentAndCourseAsync_ReturnsMatchingCancelledEnrollmentOnly()
+    {
+        await using var connection = new SqliteConnection(
+            "Data Source=:memory:;Foreign Keys=False");
+        await connection.OpenAsync();
+
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite(connection)
+            .Options;
+
+        await using var context = new AppDbContext(options);
+        await context.Database.EnsureCreatedAsync();
+
+        var course = CreateCourse("Test course", 100m);
+        context.Courses.Add(course);
+        await context.SaveChangesAsync();
+
+        var cancelledEnrollment = Enrollment.Create("student-1", course.Id);
+        cancelledEnrollment.Cancel();
+        context.Enrollments.Add(cancelledEnrollment);
+        await context.SaveChangesAsync();
+
+        var repository = new EnrollmentRepository(context);
+
+        var matching = await repository.GetByStudentAndCourseAsync(
+            "student-1", course.Id, CancellationToken.None);
+        var wrongStudent = await repository.GetByStudentAndCourseAsync(
+            "student-2", course.Id, CancellationToken.None);
+        var wrongCourse = await repository.GetByStudentAndCourseAsync(
+            "student-1", Guid.NewGuid(), CancellationToken.None);
+
+        Assert.NotNull(matching);
+        Assert.Equal(cancelledEnrollment.Id, matching.Id);
+        Assert.Equal(EnrollmentStatus.Cancelled, matching.Status);
+        Assert.Null(wrongStudent);
+        Assert.Null(wrongCourse);
+    }
+
     private static Course CreateCourse(string title, decimal price)
     {
         return Course.Create(
