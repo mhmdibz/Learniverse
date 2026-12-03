@@ -327,4 +327,200 @@ public sealed class StartPaymentCommandHandlerTests
         identityService.VerifyNoOtherCalls();
         unitOfWork.VerifyNoOtherCalls();
     }
+
+    [Theory]
+    [InlineData(null, "A full name is required")]
+    [InlineData("", "A full name is required")]
+    [InlineData("   ", "A full name is required")]
+    [InlineData("Ada", "A first and last name are required")]
+    public async Task Handle_WhenStudentNameIsInvalid_RejectsBeforeStartingPayment(
+        string? fullName,
+        string expectedMessage)
+    {
+        var fixture = CreateFixture(
+            fullName,
+            new PaymentSessionResult(
+                PaymentSessionStatus.Accepted,
+                "https://paymob.example/checkout/1",
+                "payment-reference-1"));
+
+        var exception = await Assert.ThrowsAsync<ConflictException>(
+            () => fixture.Handler.Handle(
+                new StartPaymentCommand(fixture.Course.Id, "0123456789"),
+                CancellationToken.None));
+
+        Assert.Contains(expectedMessage, exception.Message);
+        fixture.IdentityService.Verify(service => service.GetFullNameAsync("student-1"), Times.Once);
+        fixture.PaymentRepository.VerifyNoOtherCalls();
+        fixture.PaymentGateway.VerifyNoOtherCalls();
+        fixture.UnitOfWork.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Handle_WhenPaymentProviderRejectsRequest_MarksPaymentFailedAndThrows()
+    {
+        var fixture = CreateFixture(
+            "Ada Lovelace",
+            new PaymentSessionResult(PaymentSessionStatus.Rejected, null, null));
+
+        await Assert.ThrowsAsync<PaymentProviderRejectedException>(
+            () => fixture.Handler.Handle(
+                new StartPaymentCommand(fixture.Course.Id, "0123456789"),
+                CancellationToken.None));
+
+        var payment = Assert.IsType<Payment>(fixture.GetAddedPayment());
+        Assert.Equal(PaymentStatus.Failed, payment.Status);
+        Assert.Null(payment.ExternalReference);
+        fixture.PaymentGateway.Verify(gateway => gateway.StartPaymentAsync(
+            It.IsAny<StartPaymentRequest>(),
+            CancellationToken.None), Times.Once);
+        fixture.UnitOfWork.Verify(work => work.SaveChangesAsync(
+            CancellationToken.None), Times.Exactly(2));
+        fixture.UnitOfWork.Verify(work => work.CommitTransactionAsync(
+            CancellationToken.None), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(PaymentSessionStatus.Unknown, null, null)]
+    [InlineData(PaymentSessionStatus.Accepted, null, "payment-reference-1")]
+    [InlineData(PaymentSessionStatus.Accepted, "https://paymob.example/checkout/1", null)]
+    [InlineData(PaymentSessionStatus.Accepted, " ", "payment-reference-1")]
+    public async Task Handle_WhenProviderOutcomeIsUnknownOrIncomplete_KeepsPaymentPendingAndThrows(
+        PaymentSessionStatus status,
+        string? checkoutUrl,
+        string? externalReference)
+    {
+        var fixture = CreateFixture(
+            "Ada Lovelace",
+            new PaymentSessionResult(status, checkoutUrl, externalReference));
+
+        await Assert.ThrowsAsync<PaymentOutcomeUnknownException>(
+            () => fixture.Handler.Handle(
+                new StartPaymentCommand(fixture.Course.Id, "0123456789"),
+                CancellationToken.None));
+
+        var payment = Assert.IsType<Payment>(fixture.GetAddedPayment());
+        Assert.Equal(PaymentStatus.Pending, payment.Status);
+        Assert.Null(payment.ExternalReference);
+        fixture.PaymentGateway.Verify(gateway => gateway.StartPaymentAsync(
+            It.IsAny<StartPaymentRequest>(),
+            CancellationToken.None), Times.Once);
+        fixture.UnitOfWork.Verify(work => work.SaveChangesAsync(
+            CancellationToken.None), Times.Once);
+        fixture.UnitOfWork.Verify(work => work.CommitTransactionAsync(
+            CancellationToken.None), Times.Once);
+    }
+
+    private static PaymentStartFixture CreateFixture(
+        string? fullName,
+        PaymentSessionResult providerResult)
+    {
+        const string studentId = "student-1";
+        var cancellationToken = CancellationToken.None;
+
+        var course = Course.Create(
+            "Paid course",
+            "Course description",
+            100m,
+            "instructor-1",
+            Guid.NewGuid());
+        course.AddSection("Section 1", "Section description", 1);
+        course.Publish();
+
+        var courseRepository = new Mock<ICourseRepository>(MockBehavior.Strict);
+        courseRepository
+            .Setup(repository => repository.GetPublishedByIdAsync(
+                course.Id,
+                cancellationToken))
+            .ReturnsAsync(course);
+
+        var enrollmentRepository = new Mock<IEnrollmentRepository>(MockBehavior.Strict);
+        enrollmentRepository
+            .Setup(repository => repository.HasAccessAsync(
+                studentId,
+                course.Id,
+                cancellationToken))
+            .ReturnsAsync(false);
+
+        Payment? addedPayment = null;
+        var paymentRepository = new Mock<IPaymentRepository>(MockBehavior.Strict);
+        paymentRepository
+            .Setup(repository => repository.ExpirePendingForStudentAndCourseAsync(
+                studentId,
+                course.Id,
+                It.IsAny<DateTime>(),
+                cancellationToken))
+            .ReturnsAsync(0);
+        paymentRepository
+            .Setup(repository => repository.GetActivePendingAsync(
+                studentId,
+                course.Id,
+                It.IsAny<DateTime>(),
+                cancellationToken))
+            .ReturnsAsync((Payment?)null);
+        paymentRepository
+            .Setup(repository => repository.AddAsync(
+                It.IsAny<Payment>(),
+                cancellationToken))
+            .Callback<Payment, CancellationToken>(
+                (payment, _) => addedPayment = payment)
+            .Returns(Task.CompletedTask);
+
+        var paymentGateway = new Mock<IPaymentGateway>(MockBehavior.Strict);
+        paymentGateway
+            .Setup(gateway => gateway.StartPaymentAsync(
+                It.IsAny<StartPaymentRequest>(),
+                cancellationToken))
+            .ReturnsAsync(providerResult);
+
+        var currentUserService = new Mock<ICurrentUserService>(MockBehavior.Strict);
+        currentUserService
+            .SetupGet(service => service.UserId)
+            .Returns(studentId);
+
+        var identityService = new Mock<IIdentityService>(MockBehavior.Strict);
+        identityService
+            .Setup(service => service.GetFullNameAsync(studentId))
+            .ReturnsAsync(fullName);
+
+        var unitOfWork = new Mock<IUnitOfWork>(MockBehavior.Strict);
+        unitOfWork
+            .Setup(work => work.BeginTransactionAsync(
+                cancellationToken,
+                System.Data.IsolationLevel.Serializable))
+            .Returns(Task.CompletedTask);
+        unitOfWork
+            .Setup(work => work.SaveChangesAsync(cancellationToken))
+            .ReturnsAsync(1);
+        unitOfWork
+            .Setup(work => work.CommitTransactionAsync(cancellationToken))
+            .Returns(Task.CompletedTask);
+
+        var handler = new StartPaymentCommandHandler(
+            courseRepository.Object,
+            enrollmentRepository.Object,
+            paymentRepository.Object,
+            paymentGateway.Object,
+            currentUserService.Object,
+            identityService.Object,
+            unitOfWork.Object);
+
+        return new PaymentStartFixture(
+            course,
+            handler,
+            identityService,
+            paymentRepository,
+            paymentGateway,
+            unitOfWork,
+            () => addedPayment);
+    }
+
+    private sealed record PaymentStartFixture(
+        Course Course,
+        StartPaymentCommandHandler Handler,
+        Mock<IIdentityService> IdentityService,
+        Mock<IPaymentRepository> PaymentRepository,
+        Mock<IPaymentGateway> PaymentGateway,
+        Mock<IUnitOfWork> UnitOfWork,
+        Func<Payment?> GetAddedPayment);
 }
