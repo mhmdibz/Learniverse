@@ -1,4 +1,5 @@
 using Learniverse.Application.Features.Payments.Commands.StartPayment;
+using Learniverse.Application.Exceptions;
 using Learniverse.Application.Interfaces.Common;
 using Learniverse.Application.Interfaces.Identity;
 using Learniverse.Application.Interfaces.Payments;
@@ -157,6 +158,111 @@ public sealed class StartPaymentCommandHandlerTests
             cancellationToken,
             System.Data.IsolationLevel.Serializable), Times.Once);
         unitOfWork.Verify(work => work.SaveChangesAsync(cancellationToken), Times.Exactly(2));
+        unitOfWork.Verify(work => work.CommitTransactionAsync(cancellationToken), Times.Once);
+        unitOfWork.Verify(work => work.RollbackTransactionAsync(
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_WhenActivePaymentExists_RejectsWithoutAddingPaymentOrCallingGateway()
+    {
+        const string studentId = "student-1";
+        const string fullName = "Ada Lovelace";
+        const string phoneNumber = "0123456789";
+        var cancellationToken = CancellationToken.None;
+
+        var course = Course.Create(
+            "Paid course",
+            "Course description",
+            100m,
+            "instructor-1",
+            Guid.NewGuid());
+        course.AddSection("Section 1", "Section description", 1);
+        course.Publish();
+
+        var activePayment = Payment.Create(
+            studentId,
+            course.Id,
+            course.Price,
+            "EGP",
+            DateTime.UtcNow.AddMinutes(30));
+
+        var courseRepository = new Mock<ICourseRepository>(MockBehavior.Strict);
+        courseRepository
+            .Setup(repository => repository.GetPublishedByIdAsync(
+                course.Id,
+                cancellationToken))
+            .ReturnsAsync(course);
+
+        var enrollmentRepository = new Mock<IEnrollmentRepository>(MockBehavior.Strict);
+        enrollmentRepository
+            .Setup(repository => repository.HasAccessAsync(
+                studentId,
+                course.Id,
+                cancellationToken))
+            .ReturnsAsync(false);
+
+        var paymentRepository = new Mock<IPaymentRepository>(MockBehavior.Strict);
+        paymentRepository
+            .Setup(repository => repository.ExpirePendingForStudentAndCourseAsync(
+                studentId,
+                course.Id,
+                It.IsAny<DateTime>(),
+                cancellationToken))
+            .ReturnsAsync(0);
+        paymentRepository
+            .Setup(repository => repository.GetActivePendingAsync(
+                studentId,
+                course.Id,
+                It.IsAny<DateTime>(),
+                cancellationToken))
+            .ReturnsAsync(activePayment);
+
+        var paymentGateway = new Mock<IPaymentGateway>(MockBehavior.Strict);
+        var currentUserService = new Mock<ICurrentUserService>(MockBehavior.Strict);
+        currentUserService
+            .SetupGet(service => service.UserId)
+            .Returns(studentId);
+
+        var identityService = new Mock<IIdentityService>(MockBehavior.Strict);
+        identityService
+            .Setup(service => service.GetFullNameAsync(studentId))
+            .ReturnsAsync(fullName);
+
+        var unitOfWork = new Mock<IUnitOfWork>(MockBehavior.Strict);
+        unitOfWork
+            .Setup(work => work.BeginTransactionAsync(
+                cancellationToken,
+                System.Data.IsolationLevel.Serializable))
+            .Returns(Task.CompletedTask);
+        unitOfWork
+            .Setup(work => work.CommitTransactionAsync(cancellationToken))
+            .Returns(Task.CompletedTask);
+
+        var handler = new StartPaymentCommandHandler(
+            courseRepository.Object,
+            enrollmentRepository.Object,
+            paymentRepository.Object,
+            paymentGateway.Object,
+            currentUserService.Object,
+            identityService.Object,
+            unitOfWork.Object);
+
+        var exception = await Assert.ThrowsAsync<ConflictException>(
+            () => handler.Handle(
+                new StartPaymentCommand(course.Id, phoneNumber),
+                cancellationToken));
+
+        Assert.Contains("active payment attempt already exists", exception.Message);
+        paymentRepository.Verify(repository => repository.AddAsync(
+            It.IsAny<Payment>(),
+            cancellationToken), Times.Never);
+        paymentGateway.VerifyNoOtherCalls();
+        unitOfWork.Verify(work => work.SaveChangesAsync(
+            It.IsAny<CancellationToken>()), Times.Never);
+        unitOfWork.Verify(work => work.BeginTransactionAsync(
+            cancellationToken,
+            System.Data.IsolationLevel.Serializable), Times.Once);
         unitOfWork.Verify(work => work.CommitTransactionAsync(cancellationToken), Times.Once);
         unitOfWork.Verify(work => work.RollbackTransactionAsync(
             It.IsAny<CancellationToken>()), Times.Never);
