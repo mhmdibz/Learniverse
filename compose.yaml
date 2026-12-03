@@ -19,3 +19,13 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
+
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: learniverse-sqlserver
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${LEARNIVERSE_SQL_SA_PASSWORD:?Set LEARNIVERSE_SQL_SA_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:14333:1433"
