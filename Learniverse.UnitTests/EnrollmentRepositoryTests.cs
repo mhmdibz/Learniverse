@@ -49,4 +49,81 @@ public sealed class EnrollmentRepositoryTests
 
         Assert.Equal(expectedAccess, result);
     }
+
+    [Fact]
+    public async Task GetStudentEnrollmentsAsync_ReturnsActiveAndCompletedForStudentInNewestOrder()
+    {
+        await using var connection = new SqliteConnection(
+            "Data Source=:memory:;Foreign Keys=False");
+        await connection.OpenAsync();
+
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite(connection)
+            .Options;
+
+        await using var context = new AppDbContext(options);
+        await context.Database.EnsureCreatedAsync();
+
+        var studentId = "student-1";
+        var activeCourse = CreateCourse("Active course", 100m);
+        var completedCourse = CreateCourse("Completed course", 200m);
+        var cancelledCourse = CreateCourse("Cancelled course", 300m);
+        context.Courses.AddRange(activeCourse, completedCourse, cancelledCourse);
+        await context.SaveChangesAsync();
+
+        var activeEnrolment = Enrollment.Create(studentId, activeCourse.Id);
+        var activeEnrolledAtUtc = new DateTime(
+            2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        context.Enrollments.Add(activeEnrolment);
+        context.Entry(activeEnrolment).Property(enrolment => enrolment.EnrolledAtUtc)
+            .CurrentValue = activeEnrolledAtUtc;
+
+        var completedEnrolment = Enrollment.Create(studentId, completedCourse.Id);
+        completedEnrolment.Complete();
+        var completedEnrolledAtUtc = new DateTime(
+            2026, 2, 1, 0, 0, 0, DateTimeKind.Utc);
+        context.Enrollments.Add(completedEnrolment);
+        context.Entry(completedEnrolment)
+            .Property(enrolment => enrolment.EnrolledAtUtc)
+            .CurrentValue = completedEnrolledAtUtc;
+
+        var cancelledEnrolment = Enrollment.Create(studentId, cancelledCourse.Id);
+        cancelledEnrolment.Cancel();
+        context.Enrollments.Add(cancelledEnrolment);
+
+        var otherStudentEnrolment = Enrollment.Create(
+            "student-2", activeCourse.Id);
+        context.Enrollments.Add(otherStudentEnrolment);
+        await context.SaveChangesAsync();
+
+        var repository = new EnrollmentRepository(context);
+
+        var result = await repository.GetStudentEnrollmentsAsync(
+            studentId, CancellationToken.None);
+
+        Assert.Equal(2, result.Count);
+        Assert.Equal(completedCourse.Id, result[0].CourseId);
+        Assert.Equal("Completed course", result[0].CourseTitle);
+        Assert.Equal(200m, result[0].Price);
+        Assert.Equal(EnrollmentStatus.Completed, result[0].EnrollmentStatus);
+        Assert.Equal(completedEnrolledAtUtc, result[0].EnrolledAtUtc);
+        Assert.NotNull(result[0].CompletedAtUtc);
+
+        Assert.Equal(activeCourse.Id, result[1].CourseId);
+        Assert.Equal("Active course", result[1].CourseTitle);
+        Assert.Equal(100m, result[1].Price);
+        Assert.Equal(EnrollmentStatus.Active, result[1].EnrollmentStatus);
+        Assert.Equal(activeEnrolledAtUtc, result[1].EnrolledAtUtc);
+        Assert.Null(result[1].CompletedAtUtc);
+    }
+
+    private static Course CreateCourse(string title, decimal price)
+    {
+        return Course.Create(
+            title,
+            "Course description",
+            price,
+            "instructor-1",
+            Guid.NewGuid());
+    }
 }
