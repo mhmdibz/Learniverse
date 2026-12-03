@@ -9,6 +9,35 @@ namespace Learniverse.UnitTests;
 
 public sealed class EnrollmentRepositoryTests
 {
+    [Fact]
+    public async Task AddAsync_AddsEnrollmentToDatabase()
+    {
+        await using var connection = new SqliteConnection(
+            "Data Source=:memory:;Foreign Keys=False");
+        await connection.OpenAsync();
+
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite(connection)
+            .Options;
+
+        await using var context = new AppDbContext(options);
+        await context.Database.EnsureCreatedAsync();
+
+        var enrollment = Enrollment.Create("student-1", Guid.NewGuid());
+        var repository = new EnrollmentRepository(context);
+
+        await repository.AddAsync(enrollment, CancellationToken.None);
+        await context.SaveChangesAsync();
+
+        var persistedEnrollment = await context.Enrollments
+            .AsNoTracking()
+            .SingleAsync(item => item.Id == enrollment.Id);
+
+        Assert.Equal(enrollment.StudentId, persistedEnrollment.StudentId);
+        Assert.Equal(enrollment.CourseId, persistedEnrollment.CourseId);
+        Assert.Equal(EnrollmentStatus.Active, persistedEnrollment.Status);
+    }
+
     [Theory]
     [InlineData(EnrollmentStatus.Active, true)]
     [InlineData(EnrollmentStatus.Completed, true)]
