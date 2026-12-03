@@ -1,4 +1,5 @@
 using Learniverse.Application.Features.Payments.Commands.ProcessPaymentNotification;
+using Learniverse.Application.Exceptions;
 using Learniverse.Application.Interfaces.Common;
 using Learniverse.Application.Interfaces.Payments;
 using Learniverse.Application.Interfaces.Repositories;
@@ -349,5 +350,114 @@ public sealed class ProcessPaymentNotificationCommandHandlerTests
         enrollmentRepository.VerifyNoOtherCalls();
         courseRepository.VerifyNoOtherCalls();
         unitOfWork.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Handle_WhenPersistenceConflictOccurs_RollsBackAndReturnsRetryableResponse()
+    {
+        const string rawBody = "{\"event\":\"payment.success\"}";
+        const string signature = "valid-signature";
+        const string externalReference = "payment-reference-1";
+        const string providerTransactionId = "provider-transaction-1";
+        var cancellationToken = CancellationToken.None;
+        var courseId = Guid.NewGuid();
+
+        var payment = Payment.Create(
+            "student-1",
+            courseId,
+            100m,
+            "EGP",
+            DateTime.UtcNow.AddMinutes(30));
+        payment.AttachExternalReference(externalReference);
+
+        var course = Course.Create(
+            "Paid course",
+            "Course description",
+            100m,
+            "instructor-1",
+            Guid.NewGuid());
+        course.AddSection("Section 1", "Section description", 1);
+        course.Publish();
+
+        var paymentGateway = new Mock<IPaymentGateway>(MockBehavior.Strict);
+        paymentGateway
+            .Setup(gateway => gateway.VerifyNotificationAsync(
+                new PaymentNotificationRequest(rawBody, signature),
+                cancellationToken))
+            .ReturnsAsync(new PaymentNotificationResult(
+                IsVerified: true,
+                PaymentReference: externalReference,
+                AmountInMinorUnits: 10_000,
+                Currency: "EGP",
+                ProviderTransactionId: providerTransactionId,
+                Status: PaymentNotificationStatus.Succeeded));
+
+        var paymentRepository = new Mock<IPaymentRepository>(MockBehavior.Strict);
+        paymentRepository
+            .Setup(repository => repository.GetByExternalReferenceAsync(
+                externalReference,
+                cancellationToken))
+            .ReturnsAsync(payment);
+
+        var enrollmentRepository = new Mock<IEnrollmentRepository>(MockBehavior.Strict);
+        enrollmentRepository
+            .Setup(repository => repository.GetByStudentAndCourseAsync(
+                "student-1",
+                courseId,
+                cancellationToken))
+            .ReturnsAsync((Enrollment?)null);
+        enrollmentRepository
+            .Setup(repository => repository.AddAsync(
+                It.IsAny<Enrollment>(),
+                cancellationToken))
+            .Returns(Task.CompletedTask);
+
+        var courseRepository = new Mock<ICourseRepository>(MockBehavior.Strict);
+        courseRepository
+            .Setup(repository => repository.GetByIdAsync(
+                courseId,
+                cancellationToken))
+            .ReturnsAsync(course);
+
+        var unitOfWork = new Mock<IPaymentNotificationUnitOfWork>(MockBehavior.Strict);
+        unitOfWork
+            .Setup(work => work.BeginTransactionAsync(
+                cancellationToken,
+                System.Data.IsolationLevel.ReadCommitted))
+            .Returns(Task.CompletedTask);
+        unitOfWork
+            .Setup(work => work.SavePaymentNotificationChangesAsync(
+                cancellationToken))
+            .ThrowsAsync(new RetryablePersistenceConflictException(
+                new InvalidOperationException("Concurrency conflict.")));
+        unitOfWork
+            .Setup(work => work.RollbackTransactionAsync(CancellationToken.None))
+            .Returns(Task.CompletedTask);
+
+        var logger = new Mock<ILogger<ProcessPaymentNotificationCommandHandler>>();
+        var handler = new ProcessPaymentNotificationCommandHandler(
+            paymentGateway.Object,
+            paymentRepository.Object,
+            enrollmentRepository.Object,
+            courseRepository.Object,
+            unitOfWork.Object,
+            logger.Object);
+
+        var result = await handler.Handle(
+            new ProcessPaymentNotificationCommand(rawBody, signature),
+            cancellationToken);
+
+        Assert.False(result.Acknowledged);
+        Assert.True(result.Retryable);
+
+        unitOfWork.Verify(work => work.BeginTransactionAsync(
+            cancellationToken,
+            System.Data.IsolationLevel.ReadCommitted), Times.Once);
+        unitOfWork.Verify(work => work.SavePaymentNotificationChangesAsync(
+            cancellationToken), Times.Once);
+        unitOfWork.Verify(work => work.RollbackTransactionAsync(
+            CancellationToken.None), Times.Once);
+        unitOfWork.Verify(work => work.CommitTransactionAsync(
+            It.IsAny<CancellationToken>()), Times.Never);
     }
 }
