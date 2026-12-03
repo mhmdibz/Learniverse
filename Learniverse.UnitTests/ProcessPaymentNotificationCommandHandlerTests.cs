@@ -273,4 +273,81 @@ public sealed class ProcessPaymentNotificationCommandHandlerTests
         courseRepository.VerifyNoOtherCalls();
         unitOfWork.VerifyNoOtherCalls();
     }
+
+    [Theory]
+    [InlineData(9_999L, "EGP")]
+    [InlineData(10_000L, "USD")]
+    public async Task Handle_WhenVerifiedNotificationAmountOrCurrencyDoesNotMatch_AcknowledgesWithoutUpdatingPayment(
+        long amountInMinorUnits,
+        string currency)
+    {
+        const string rawBody = "{\"event\":\"payment.success\"}";
+        const string signature = "valid-signature";
+        const string externalReference = "payment-reference-1";
+        var cancellationToken = CancellationToken.None;
+        var courseId = Guid.NewGuid();
+
+        var payment = Payment.Create(
+            "student-1",
+            courseId,
+            100m,
+            "EGP",
+            DateTime.UtcNow.AddMinutes(30));
+        payment.AttachExternalReference(externalReference);
+
+        var paymentGateway = new Mock<IPaymentGateway>(MockBehavior.Strict);
+        paymentGateway
+            .Setup(gateway => gateway.VerifyNotificationAsync(
+                new PaymentNotificationRequest(rawBody, signature),
+                cancellationToken))
+            .ReturnsAsync(new PaymentNotificationResult(
+                IsVerified: true,
+                PaymentReference: externalReference,
+                AmountInMinorUnits: amountInMinorUnits,
+                Currency: currency,
+                ProviderTransactionId: "provider-transaction-1",
+                Status: PaymentNotificationStatus.Succeeded));
+
+        var paymentRepository = new Mock<IPaymentRepository>(MockBehavior.Strict);
+        paymentRepository
+            .Setup(repository => repository.GetByExternalReferenceAsync(
+                externalReference,
+                cancellationToken))
+            .ReturnsAsync(payment);
+
+        var enrollmentRepository = new Mock<IEnrollmentRepository>(MockBehavior.Strict);
+        var courseRepository = new Mock<ICourseRepository>(MockBehavior.Strict);
+        var unitOfWork = new Mock<IPaymentNotificationUnitOfWork>(MockBehavior.Strict);
+        var logger = new Mock<ILogger<ProcessPaymentNotificationCommandHandler>>();
+        var handler = new ProcessPaymentNotificationCommandHandler(
+            paymentGateway.Object,
+            paymentRepository.Object,
+            enrollmentRepository.Object,
+            courseRepository.Object,
+            unitOfWork.Object,
+            logger.Object);
+
+        var result = await handler.Handle(
+            new ProcessPaymentNotificationCommand(rawBody, signature),
+            cancellationToken);
+
+        Assert.True(result.Acknowledged);
+        Assert.False(result.Retryable);
+        Assert.Equal(PaymentStatus.Pending, payment.Status);
+        Assert.Null(payment.ProviderTransactionId);
+        Assert.Equal(
+            EnrollmentProvisioningStatus.NotStarted,
+            payment.EnrollmentProvisioningStatus);
+
+        paymentGateway.Verify(gateway => gateway.VerifyNotificationAsync(
+            new PaymentNotificationRequest(rawBody, signature),
+            cancellationToken), Times.Once);
+        paymentRepository.Verify(repository => repository.GetByExternalReferenceAsync(
+            externalReference,
+            cancellationToken), Times.Once);
+        paymentRepository.VerifyNoOtherCalls();
+        enrollmentRepository.VerifyNoOtherCalls();
+        courseRepository.VerifyNoOtherCalls();
+        unitOfWork.VerifyNoOtherCalls();
+    }
 }
