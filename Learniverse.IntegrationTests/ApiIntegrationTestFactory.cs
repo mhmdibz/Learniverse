@@ -8,6 +8,9 @@ namespace Learniverse.IntegrationTests;
 
 public sealed class ApiIntegrationTestFactory : WebApplicationFactory<Program>
 {
+    public const string TestPaymobHmacSecret =
+        "integration-tests-paymob-hmac-secret";
+
     private const string DatabaseName = "Learniverse_IntegrationTests";
     private const string RedisConnectionString =
         "localhost:6379,defaultDatabase=15,abortConnect=false";
@@ -32,7 +35,8 @@ public sealed class ApiIntegrationTestFactory : WebApplicationFactory<Program>
                     ["BootstrapAdmin:Email"] =
                         "integration-admin@learniverse.invalid",
                     ["BootstrapAdmin:Password"] =
-                        "IntegrationTest_Admin_123!"
+                        "IntegrationTest_Admin_123!",
+                    ["Paymob:HmacSecret"] = TestPaymobHmacSecret
                 });
         });
     }
