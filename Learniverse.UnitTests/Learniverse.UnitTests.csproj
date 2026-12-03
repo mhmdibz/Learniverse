@@ -24,6 +24,7 @@
     <ProjectReference Include="..\Learniverse.Domain\Learniverse.Domain.csproj" />
     <ProjectReference Include="..\Learniverse.Application\Learniverse.Application.csproj" />
     <ProjectReference Include="..\Learniverse.Persistence\Learniverse.Persistence.csproj" />
+    <ProjectReference Include="..\Learniverse.Infrastructure\Learniverse.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>
