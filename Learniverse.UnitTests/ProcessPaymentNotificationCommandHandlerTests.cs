@@ -460,4 +460,225 @@ public sealed class ProcessPaymentNotificationCommandHandlerTests
         unitOfWork.Verify(work => work.CommitTransactionAsync(
             It.IsAny<CancellationToken>()), Times.Never);
     }
+
+    [Fact]
+    public async Task Handle_WhenVerifiedPaymentFails_MarksPendingPaymentFailed()
+    {
+        const string externalReference = "payment-reference-1";
+        var cancellationToken = CancellationToken.None;
+        var payment = Payment.Create(
+            "student-1",
+            Guid.NewGuid(),
+            100m,
+            "EGP",
+            DateTime.UtcNow.AddMinutes(30));
+        payment.AttachExternalReference(externalReference);
+
+        var paymentRepository = new Mock<IPaymentRepository>(MockBehavior.Strict);
+        paymentRepository
+            .Setup(repository => repository.GetByExternalReferenceAsync(
+                externalReference,
+                cancellationToken))
+            .ReturnsAsync(payment);
+        var enrollmentRepository = new Mock<IEnrollmentRepository>(MockBehavior.Strict);
+        var courseRepository = new Mock<ICourseRepository>(MockBehavior.Strict);
+        var unitOfWork = new Mock<IPaymentNotificationUnitOfWork>(MockBehavior.Strict);
+        unitOfWork
+            .Setup(work => work.BeginTransactionAsync(
+                cancellationToken,
+                System.Data.IsolationLevel.ReadCommitted))
+            .Returns(Task.CompletedTask);
+        unitOfWork
+            .Setup(work => work.SavePaymentNotificationChangesAsync(cancellationToken))
+            .ReturnsAsync(1);
+        unitOfWork
+            .Setup(work => work.CommitTransactionAsync(cancellationToken))
+            .Returns(Task.CompletedTask);
+
+        var notification = new PaymentNotificationResult(
+            IsVerified: true,
+            PaymentReference: externalReference,
+            AmountInMinorUnits: 10_000,
+            Currency: "EGP",
+            ProviderTransactionId: "provider-transaction-1",
+            Status: PaymentNotificationStatus.Failed);
+        var (handler, gateway) = CreateHandlerForNotification(
+            notification,
+            paymentRepository,
+            enrollmentRepository,
+            courseRepository,
+            unitOfWork);
+
+        var result = await handler.Handle(
+            CreateNotificationCommand(),
+            cancellationToken);
+
+        Assert.True(result.Acknowledged);
+        Assert.False(result.Retryable);
+        Assert.Equal(PaymentStatus.Failed, payment.Status);
+
+        paymentRepository.Verify(repository => repository.GetByExternalReferenceAsync(
+            externalReference,
+            cancellationToken), Times.Once);
+        paymentRepository.VerifyNoOtherCalls();
+        unitOfWork.Verify(work => work.BeginTransactionAsync(
+            cancellationToken,
+            System.Data.IsolationLevel.ReadCommitted), Times.Once);
+        unitOfWork.Verify(work => work.SavePaymentNotificationChangesAsync(
+            cancellationToken), Times.Once);
+        unitOfWork.Verify(work => work.CommitTransactionAsync(cancellationToken), Times.Once);
+        unitOfWork.Verify(work => work.RollbackTransactionAsync(
+            It.IsAny<CancellationToken>()), Times.Never);
+        enrollmentRepository.VerifyNoOtherCalls();
+        courseRepository.VerifyNoOtherCalls();
+        gateway.Verify(gateway => gateway.VerifyNotificationAsync(
+            It.IsAny<PaymentNotificationRequest>(),
+            cancellationToken), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(PaymentNotificationStatus.Pending)]
+    [InlineData(PaymentNotificationStatus.Unrecognized)]
+    public async Task Handle_WhenNotificationIsPendingOrUnrecognized_AcknowledgesWithoutUpdatingPayment(
+        PaymentNotificationStatus status)
+    {
+        const string externalReference = "payment-reference-1";
+        var cancellationToken = CancellationToken.None;
+        var payment = Payment.Create(
+            "student-1",
+            Guid.NewGuid(),
+            100m,
+            "EGP",
+            DateTime.UtcNow.AddMinutes(30));
+        payment.AttachExternalReference(externalReference);
+        var notification = new PaymentNotificationResult(
+            IsVerified: true,
+            PaymentReference: externalReference,
+            AmountInMinorUnits: 10_000,
+            Currency: "EGP",
+            ProviderTransactionId: "provider-transaction-1",
+            Status: status);
+
+        var paymentRepository = new Mock<IPaymentRepository>(MockBehavior.Strict);
+        paymentRepository
+            .Setup(repository => repository.GetByExternalReferenceAsync(
+                externalReference,
+                cancellationToken))
+            .ReturnsAsync(payment);
+        var enrollmentRepository = new Mock<IEnrollmentRepository>(MockBehavior.Strict);
+        var courseRepository = new Mock<ICourseRepository>(MockBehavior.Strict);
+        var unitOfWork = new Mock<IPaymentNotificationUnitOfWork>(MockBehavior.Strict);
+        var (handler, gateway) = CreateHandlerForNotification(
+            notification,
+            paymentRepository,
+            enrollmentRepository,
+            courseRepository,
+            unitOfWork);
+
+        var result = await handler.Handle(
+            CreateNotificationCommand(),
+            cancellationToken);
+
+        Assert.True(result.Acknowledged);
+        Assert.False(result.Retryable);
+        Assert.Equal(PaymentStatus.Pending, payment.Status);
+        Assert.Null(payment.ProviderTransactionId);
+        Assert.Equal(
+            EnrollmentProvisioningStatus.NotStarted,
+            payment.EnrollmentProvisioningStatus);
+
+        paymentRepository.Verify(repository => repository.GetByExternalReferenceAsync(
+            externalReference,
+            cancellationToken), Times.Once);
+        paymentRepository.VerifyNoOtherCalls();
+        enrollmentRepository.VerifyNoOtherCalls();
+        courseRepository.VerifyNoOtherCalls();
+        unitOfWork.VerifyNoOtherCalls();
+        gateway.Verify(gateway => gateway.VerifyNotificationAsync(
+            It.IsAny<PaymentNotificationRequest>(),
+            cancellationToken), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_WhenVerifiedNotificationHasUnknownPaymentReference_AcknowledgesWithoutOpeningTransaction()
+    {
+        const string externalReference = "unknown-payment-reference";
+        var cancellationToken = CancellationToken.None;
+        var paymentRepository = new Mock<IPaymentRepository>(MockBehavior.Strict);
+        paymentRepository
+            .Setup(repository => repository.GetByExternalReferenceAsync(
+                externalReference,
+                cancellationToken))
+            .ReturnsAsync((Payment?)null);
+        var enrollmentRepository = new Mock<IEnrollmentRepository>(MockBehavior.Strict);
+        var courseRepository = new Mock<ICourseRepository>(MockBehavior.Strict);
+        var unitOfWork = new Mock<IPaymentNotificationUnitOfWork>(MockBehavior.Strict);
+        var notification = new PaymentNotificationResult(
+            IsVerified: true,
+            PaymentReference: externalReference,
+            AmountInMinorUnits: 10_000,
+            Currency: "EGP",
+            ProviderTransactionId: "provider-transaction-1",
+            Status: PaymentNotificationStatus.Succeeded);
+        var (handler, gateway) = CreateHandlerForNotification(
+            notification,
+            paymentRepository,
+            enrollmentRepository,
+            courseRepository,
+            unitOfWork);
+
+        var result = await handler.Handle(
+            CreateNotificationCommand(),
+            cancellationToken);
+
+        Assert.True(result.Acknowledged);
+        Assert.False(result.Retryable);
+        paymentRepository.Verify(repository => repository.GetByExternalReferenceAsync(
+            externalReference,
+            cancellationToken), Times.Once);
+        paymentRepository.VerifyNoOtherCalls();
+        enrollmentRepository.VerifyNoOtherCalls();
+        courseRepository.VerifyNoOtherCalls();
+        unitOfWork.VerifyNoOtherCalls();
+        gateway.Verify(gateway => gateway.VerifyNotificationAsync(
+            It.IsAny<PaymentNotificationRequest>(),
+            cancellationToken), Times.Once);
+    }
+
+    private static (
+        ProcessPaymentNotificationCommandHandler Handler,
+        Mock<IPaymentGateway> Gateway) CreateHandlerForNotification(
+            PaymentNotificationResult notification,
+            Mock<IPaymentRepository> paymentRepository,
+            Mock<IEnrollmentRepository> enrollmentRepository,
+            Mock<ICourseRepository> courseRepository,
+            Mock<IPaymentNotificationUnitOfWork> unitOfWork)
+    {
+        const string rawBody = "{\"event\":\"payment.notification\"}";
+        const string signature = "valid-signature";
+
+        var gateway = new Mock<IPaymentGateway>(MockBehavior.Strict);
+        gateway
+            .Setup(service => service.VerifyNotificationAsync(
+                new PaymentNotificationRequest(rawBody, signature),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(notification);
+
+        var handler = new ProcessPaymentNotificationCommandHandler(
+            gateway.Object,
+            paymentRepository.Object,
+            enrollmentRepository.Object,
+            courseRepository.Object,
+            unitOfWork.Object,
+            new Mock<ILogger<ProcessPaymentNotificationCommandHandler>>().Object);
+
+        return (handler, gateway);
+    }
+
+    private static ProcessPaymentNotificationCommand CreateNotificationCommand()
+    {
+        return new ProcessPaymentNotificationCommand(
+            "{\"event\":\"payment.notification\"}",
+            "valid-signature");
+    }
 }
