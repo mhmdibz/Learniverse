@@ -83,28 +83,36 @@ public sealed class ApiIntegrationTestFactory : WebApplicationFactory<Program>
 
     private static string BuildConnectionString()
     {
-        var repositoryRoot = FindRepositoryRoot();
-        var envFilePath = Path.Combine(repositoryRoot, ".env");
+        const string passwordEnvironmentVariable =
+            "LEARNIVERSE_SQL_SA_PASSWORD";
+        var password = Environment.GetEnvironmentVariable(
+            passwordEnvironmentVariable);
 
-        if (!File.Exists(envFilePath))
+        if (string.IsNullOrWhiteSpace(password))
         {
-            throw new FileNotFoundException(
-                "The local .env file is required for Integration Tests.",
-                envFilePath);
+            var repositoryRoot = FindRepositoryRoot();
+            var envFilePath = Path.Combine(repositoryRoot, ".env");
+
+            if (!File.Exists(envFilePath))
+            {
+                throw new FileNotFoundException(
+                    "Set LEARNIVERSE_SQL_SA_PASSWORD or provide it in the local .env file.",
+                    envFilePath);
+            }
+
+            const string passwordKey = "LEARNIVERSE_SQL_SA_PASSWORD=";
+            var passwordLine = File.ReadLines(envFilePath)
+                .FirstOrDefault(line => line.StartsWith(
+                    passwordKey,
+                    StringComparison.Ordinal));
+
+            password = passwordLine?[passwordKey.Length..].Trim();
         }
-
-        const string passwordKey = "LEARNIVERSE_SQL_SA_PASSWORD=";
-        var passwordLine = File.ReadLines(envFilePath)
-            .FirstOrDefault(line => line.StartsWith(
-                passwordKey,
-                StringComparison.Ordinal));
-
-        var password = passwordLine?[passwordKey.Length..].Trim();
 
         if (string.IsNullOrWhiteSpace(password))
         {
             throw new InvalidOperationException(
-                "LEARNIVERSE_SQL_SA_PASSWORD is missing from the local .env file.");
+                "LEARNIVERSE_SQL_SA_PASSWORD is missing from the environment and local .env file.");
         }
 
         var connectionString = new SqlConnectionStringBuilder
