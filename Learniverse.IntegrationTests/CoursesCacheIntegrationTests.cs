@@ -41,15 +41,26 @@ public sealed class CoursesCacheIntegrationTests : IAsyncLifetime
             25m,
             "integration-admin",
             category.Id);
+        var secondCourse = Course.Create(
+            $"Cache-Integration-{Guid.NewGuid():N}",
+            "Second course created by the cache integration test",
+            35m,
+            "integration-admin",
+            category.Id);
 
         course.AddSection(
             "Cache test section",
             "Section required to publish the course",
             1);
         course.Publish();
+        secondCourse.AddSection(
+            "Second cache test section",
+            "Section required to publish the second course",
+            1);
+        secondCourse.Publish();
 
         context.Categories.Add(category);
-        context.Courses.Add(course);
+        context.Courses.AddRange(course, secondCourse);
         await context.SaveChangesAsync();
 
         _courseId = course.Id;

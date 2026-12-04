@@ -19,6 +19,25 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      - name: Start integration test services
+        shell: bash
+        run: |
+          password="$(openssl rand -hex 24)Aa1!"
+          echo "::add-mask::$password"
+          echo "LEARNIVERSE_SQL_SA_PASSWORD=$password" >> "$GITHUB_ENV"
+          LEARNIVERSE_SQL_SA_PASSWORD="$password" docker compose up -d sqlserver redis
+
+          for attempt in {1..60}; do
+            redis_status="$(docker inspect --format='{{.State.Health.Status}}' learniverse-redis 2>/dev/null || true)"
+            if [[ "$redis_status" == "healthy" ]]; then
+              exit 0
+            fi
+            sleep 1
+          done
+
+          docker logs learniverse-redis
+          exit 1
+
       - name: Restore dependencies
         run: dotnet restore Learniverse.slnx
 
@@ -27,4 +46,8 @@ jobs:
 
       - name: Test
         run: dotnet test Learniverse.slnx --no-build
+
+      - name: Stop integration test services
+        if: always()
+        run: docker compose down
 
