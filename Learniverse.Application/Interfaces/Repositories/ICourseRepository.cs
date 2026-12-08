@@ -17,6 +17,8 @@ namespace Learniverse.Application.Interfaces.Repositories
             string? instructorId,
             int pageNumber,
             int pageSize,
+            string? search,
+            Guid? categoryId,
             CancellationToken cancellationToken);
         Task<Course?> GetByIdWithSectionsAsync(Guid id, CancellationToken cancellationToken);
         Task<Course?> GetPublishedByIdAsync(Guid id, CancellationToken cancellationToken);
