@@ -41,7 +41,9 @@ public sealed class GetAllCoursesQueryHandler
             return await _cacheService.GetOrCreateAsync(
                 CourseCacheKeys.PublicList(
                     request.PageNumber,
-                    request.PageSize),
+                    request.PageSize,
+                    request.Search,
+                    request.CategoryId),
                 CourseCacheKeys.PublicListTag,
                 cacheCancellationToken => GetPageAsync(
                     isAdmin: false,
@@ -70,6 +72,8 @@ public sealed class GetAllCoursesQueryHandler
             instructorId,
             request.PageNumber,
             request.PageSize,
+            request.Search,
+            request.CategoryId,
             cancellationToken);
 
         var items = page.Items

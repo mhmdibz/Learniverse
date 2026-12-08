@@ -63,9 +63,15 @@ namespace Learniverse.API.Controllers
 public async Task<IActionResult> GetAll(
     [FromQuery] int pageNumber = 1,
     [FromQuery] int pageSize = 10,
+    [FromQuery] string? search = null,
+    [FromQuery] Guid? categoryId = null,
     CancellationToken cancellationToken = default)
 {
-    var query = new GetAllCoursesQuery(pageNumber, pageSize);
+    var query = new GetAllCoursesQuery(
+        pageNumber,
+        pageSize,
+        search,
+        categoryId);
 
     var response = await _mediator.Send(query, cancellationToken);
     return Ok(response);

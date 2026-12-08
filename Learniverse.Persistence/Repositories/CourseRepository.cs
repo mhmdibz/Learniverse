@@ -65,6 +65,8 @@ public class CourseRepository : ICourseRepository
         string? instructorId,
         int pageNumber,
         int pageSize,
+        string? search,
+        Guid? categoryId,
         CancellationToken cancellationToken)
     {
         var visibleCourses = _context.Courses
@@ -80,6 +82,21 @@ public class CourseRepository : ICourseRepository
                      e.StudentId == instructorId &&
                      (e.Status == EnrollmentStatus.Active ||
                       e.Status == EnrollmentStatus.Completed))));
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var searchPattern = $"%{search.Trim()}%";
+
+            visibleCourses = visibleCourses.Where(c =>
+                EF.Functions.Like(c.Title, searchPattern) ||
+                EF.Functions.Like(c.Description, searchPattern));
+        }
+
+        if (categoryId.HasValue)
+        {
+            visibleCourses = visibleCourses.Where(c =>
+                c.CategoryId == categoryId.Value);
+        }
 
         var totalCount = await visibleCourses.CountAsync(cancellationToken);
 
