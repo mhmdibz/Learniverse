@@ -3,6 +3,9 @@ using FluentValidation.Results;
 using Learniverse.Application.Exceptions;
 using Learniverse.Application.Interfaces.Email;
 using Learniverse.Application.Interfaces.Identity;
+using Learniverse.Application.Interfaces.Repositories;
+using Learniverse.Application.Interfaces.Common;
+using Learniverse.Domain.Entities;
 using MediatR;
 using Microsoft.Extensions.Logging;
 
@@ -15,17 +18,23 @@ public sealed class RegisterCommandHandler
     private readonly IEmailConfirmationLinkBuilder _linkBuilder;
     private readonly IEmailSender _emailSender;
     private readonly ILogger<RegisterCommandHandler> _logger;
+    private readonly IStudentProfileRepository _studentProfileRepository;
+    private readonly IUnitOfWork _unitOfWork;
 
     public RegisterCommandHandler(
         IIdentityService identityService,
         IEmailConfirmationLinkBuilder linkBuilder,
         IEmailSender emailSender,
-        ILogger<RegisterCommandHandler> logger)
+        ILogger<RegisterCommandHandler> logger,
+        IStudentProfileRepository studentProfileRepository,
+        IUnitOfWork unitOfWork)
     {
         _identityService = identityService;
         _linkBuilder = linkBuilder;
         _emailSender = emailSender;
         _logger = logger;
+        _studentProfileRepository = studentProfileRepository;
+        _unitOfWork = unitOfWork;
     }
 
     public async Task<string> Handle(
@@ -45,6 +54,10 @@ public sealed class RegisterCommandHandler
                 result.Errors.Select(error =>
                     new ValidationFailure("Identity", error)));
         }
+
+        var profile = StudentProfile.Create(result.UserId!);
+        await _studentProfileRepository.AddAsync(profile, cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         var token = await _identityService
             .GenerateEmailConfirmationTokenAsync(
