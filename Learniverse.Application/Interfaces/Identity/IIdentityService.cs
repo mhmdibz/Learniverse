@@ -10,6 +10,12 @@ public interface IIdentityService
         string email,
         string password,
         CancellationToken cancellationToken);
+    Task<RegisterResult> RegisterInstructorAsync(
+        string fullName,
+        string userName,
+        string email,
+        string password,
+        CancellationToken cancellationToken);
     Task<AuthenticationResult> AuthenticateAsync(
         string identifier,
         string password,

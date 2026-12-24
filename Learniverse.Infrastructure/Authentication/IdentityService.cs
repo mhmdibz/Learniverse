@@ -109,6 +109,60 @@ public class IdentityService : IIdentityService
             throw;
         }
     }
+    public async Task<RegisterResult> RegisterInstructorAsync(
+        string fullName,
+        string userName,
+        string email,
+        string password,
+        CancellationToken cancellationToken)
+    {
+        if (!await _roleManager.RoleExistsAsync(Roles.Instructor))
+        {
+            return RegisterResult.Failure(new[] { "Instructor role does not exist." });
+        }
+
+        await _unitOfWork.BeginTransactionAsync(cancellationToken);
+        var transactionCompleted = false;
+
+        try
+        {
+            var user = new ApplicationUser
+            {
+                UserName = userName,
+                Email = email,
+                FullName = fullName,
+                EmailConfirmed = true
+            };
+
+            var createResult = await _userManager.CreateAsync(user, password);
+            if (!createResult.Succeeded)
+            {
+                await _unitOfWork.RollbackTransactionAsync(cancellationToken);
+                transactionCompleted = true;
+                return RegisterResult.Failure(createResult.Errors.Select(error => error.Description).ToArray());
+            }
+
+            var roleResult = await _userManager.AddToRoleAsync(user, Roles.Instructor);
+            if (!roleResult.Succeeded)
+            {
+                await _unitOfWork.RollbackTransactionAsync(cancellationToken);
+                transactionCompleted = true;
+                return RegisterResult.Failure(roleResult.Errors.Select(error => error.Description).ToArray());
+            }
+
+            await _unitOfWork.CommitTransactionAsync(cancellationToken);
+            transactionCompleted = true;
+            return RegisterResult.Success(user.Id);
+        }
+        catch
+        {
+            if (!transactionCompleted)
+                await _unitOfWork.RollbackTransactionAsync(CancellationToken.None);
+
+            throw;
+        }
+    }
+
     public async Task<AuthenticationResult> AuthenticateAsync(
      string identifier,
      string password,
