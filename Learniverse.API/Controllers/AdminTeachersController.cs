@@ -1,4 +1,6 @@
 using Learniverse.Application.Features.Teachers.Commands.CreateTeacher;
+using Learniverse.Application.Features.Teachers.Commands.UpdateTeacher;
+using Learniverse.Application.Features.Teachers.Queries.GetTeacherById;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -29,5 +31,27 @@ public sealed class AdminTeachersController : ControllerBase
             nameof(Create),
             new { teacherId = response.TeacherProfileId },
             response);
+    }
+
+    [HttpGet("{id:guid}")]
+    public async Task<IActionResult> GetById(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await _sender.Send(
+            new GetTeacherByIdQuery(id),
+            cancellationToken));
+    }
+
+    [HttpPut("{id:guid}")]
+    public async Task<IActionResult> Update(
+        Guid id,
+        UpdateTeacherCommand command,
+        CancellationToken cancellationToken)
+    {
+        if (id != command.TeacherProfileId)
+            return BadRequest("The route id does not match the profile id.");
+
+        return Ok(await _sender.Send(command, cancellationToken));
     }
 }

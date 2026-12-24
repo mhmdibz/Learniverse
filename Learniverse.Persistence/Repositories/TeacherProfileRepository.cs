@@ -24,6 +24,14 @@ public sealed class TeacherProfileRepository : ITeacherProfileRepository
                 cancellationToken);
     }
 
+    public Task<TeacherProfile?> GetByIdAsync(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        return _context.TeacherProfiles
+            .FirstOrDefaultAsync(profile => profile.Id == id, cancellationToken);
+    }
+
     public async Task AddAsync(
         TeacherProfile profile,
         CancellationToken cancellationToken)
