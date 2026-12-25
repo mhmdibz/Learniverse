@@ -1,4 +1,5 @@
 using Learniverse.Application.Interfaces.Repositories;
+using Learniverse.Application.Common.DTOs;
 using Learniverse.Domain.Entities;
 using Learniverse.Persistence.Context;
 using Microsoft.EntityFrameworkCore;
@@ -22,6 +23,21 @@ public sealed class TeacherProfileRepository : ITeacherProfileRepository
             .FirstOrDefaultAsync(
                 profile => profile.UserId == userId,
                 cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<TeacherProfileDto>> GetAllAsync(CancellationToken cancellationToken)
+    {
+        return await _context.TeacherProfiles
+            .AsNoTracking()
+            .Select(profile => new TeacherProfileDto(
+                profile.Id,
+                profile.UserId,
+                profile.Specialization,
+                profile.Bio,
+                profile.ExperienceYears,
+                profile.CreatedAtUtc,
+                profile.UpdatedAtUtc))
+            .ToListAsync(cancellationToken);
     }
 
     public Task<TeacherProfile?> GetByIdAsync(

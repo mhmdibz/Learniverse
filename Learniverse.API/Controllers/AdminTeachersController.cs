@@ -1,6 +1,7 @@
 using Learniverse.Application.Features.Teachers.Commands.CreateTeacher;
 using Learniverse.Application.Features.Teachers.Commands.UpdateTeacher;
 using Learniverse.Application.Features.Teachers.Queries.GetTeacherById;
+using Learniverse.Application.Features.Teachers.Queries.GetAllTeachers;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -18,6 +19,10 @@ public sealed class AdminTeachersController : ControllerBase
     {
         _sender = sender;
     }
+
+    [HttpGet]
+    public async Task<IActionResult> GetAll(CancellationToken cancellationToken) =>
+        Ok(await _sender.Send(new GetAllTeachersQuery(), cancellationToken));
 
     [HttpPost]
     [ProducesResponseType(typeof(CreateTeacherResponse), StatusCodes.Status201Created)]

@@ -19,6 +19,12 @@ public interface IEnrollmentRepository
         string studentId,
         CancellationToken cancellationToken);
 
+    Task<IReadOnlyList<InstructorStudentDto>?> GetInstructorCourseStudentsAsync(
+        string instructorId,
+        Guid courseId,
+        bool isAdmin,
+        CancellationToken cancellationToken);
+
     Task AddAsync(
         Enrollment enrollment,
         CancellationToken cancellationToken);
