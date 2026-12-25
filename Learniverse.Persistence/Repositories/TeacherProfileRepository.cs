@@ -1,5 +1,6 @@
 using Learniverse.Application.Interfaces.Repositories;
 using Learniverse.Application.Common.DTOs;
+using Learniverse.Application.Common.Models;
 using Learniverse.Domain.Entities;
 using Learniverse.Persistence.Context;
 using Microsoft.EntityFrameworkCore;
@@ -25,9 +26,9 @@ public sealed class TeacherProfileRepository : ITeacherProfileRepository
                 cancellationToken);
     }
 
-    public async Task<IReadOnlyList<TeacherProfileDto>> GetAllAsync(CancellationToken cancellationToken)
+    public async Task<PagedResult<TeacherProfileDto>> GetAllAsync(int pageNumber, int pageSize, CancellationToken cancellationToken)
     {
-        return await _context.TeacherProfiles
+        var query = _context.TeacherProfiles
             .AsNoTracking()
             .Select(profile => new TeacherProfileDto(
                 profile.Id,
@@ -36,8 +37,16 @@ public sealed class TeacherProfileRepository : ITeacherProfileRepository
                 profile.Bio,
                 profile.ExperienceYears,
                 profile.CreatedAtUtc,
-                profile.UpdatedAtUtc))
+                profile.UpdatedAtUtc));
+
+        var totalCount = await query.CountAsync(cancellationToken);
+        var items = await query
+            .OrderBy(profile => profile.Id)
+            .Skip((pageNumber - 1) * pageSize)
+            .Take(pageSize)
             .ToListAsync(cancellationToken);
+
+        return new PagedResult<TeacherProfileDto>(items, pageNumber, pageSize, totalCount);
     }
 
     public Task<TeacherProfile?> GetByIdAsync(

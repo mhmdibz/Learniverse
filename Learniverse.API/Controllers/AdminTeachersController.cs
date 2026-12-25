@@ -21,8 +21,11 @@ public sealed class AdminTeachersController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetAll(CancellationToken cancellationToken) =>
-        Ok(await _sender.Send(new GetAllTeachersQuery(), cancellationToken));
+    public async Task<IActionResult> GetAll(
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default) =>
+        Ok(await _sender.Send(new GetAllTeachersQuery(pageNumber, pageSize), cancellationToken));
 
     [HttpPost]
     [ProducesResponseType(typeof(CreateTeacherResponse), StatusCodes.Status201Created)]
