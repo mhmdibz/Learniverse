@@ -1,4 +1,5 @@
 using Learniverse.Application.Common.DTOs;
+using Learniverse.Application.Common.Models;
 using Learniverse.Application.Interfaces.Common;
 using Learniverse.Application.Interfaces.Repositories;
 using Learniverse.Application.Exceptions;
@@ -7,7 +8,7 @@ using MediatR;
 namespace Learniverse.Application.Features.Instructor.Queries.GetCourseStudents;
 
 public sealed class GetCourseStudentsQueryHandler
-    : IRequestHandler<GetCourseStudentsQuery, IReadOnlyList<InstructorStudentDto>>
+    : IRequestHandler<GetCourseStudentsQuery, PagedResult<InstructorStudentDto>>
 {
     private readonly IEnrollmentRepository _enrollmentRepository;
     private readonly ICurrentUserService _currentUser;
@@ -20,7 +21,7 @@ public sealed class GetCourseStudentsQueryHandler
         _currentUser = currentUser;
     }
 
-    public async Task<IReadOnlyList<InstructorStudentDto>> Handle(
+    public async Task<PagedResult<InstructorStudentDto>> Handle(
         GetCourseStudentsQuery request,
         CancellationToken cancellationToken)
     {
@@ -28,6 +29,8 @@ public sealed class GetCourseStudentsQueryHandler
             _currentUser.UserId,
             request.CourseId,
             _currentUser.Roles.Contains("Admin", StringComparer.OrdinalIgnoreCase),
+            request.PageNumber,
+            request.PageSize,
             cancellationToken);
 
         if (students is null)

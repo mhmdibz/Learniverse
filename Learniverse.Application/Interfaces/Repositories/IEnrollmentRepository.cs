@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Learniverse.Application.Common.DTOs;
+using Learniverse.Application.Common.Models;
 using Learniverse.Domain.Entities;
 
 namespace Learniverse.Application.Interfaces.Repositories;
@@ -19,10 +20,12 @@ public interface IEnrollmentRepository
         string studentId,
         CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<InstructorStudentDto>?> GetInstructorCourseStudentsAsync(
+    Task<PagedResult<InstructorStudentDto>?> GetInstructorCourseStudentsAsync(
         string instructorId,
         Guid courseId,
         bool isAdmin,
+        int pageNumber,
+        int pageSize,
         CancellationToken cancellationToken);
 
     Task AddAsync(

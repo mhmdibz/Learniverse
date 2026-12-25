@@ -22,10 +22,12 @@ public sealed class InstructorCoursesController : ControllerBase
     [ProducesResponseType(typeof(IReadOnlyList<InstructorStudentDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetStudents(
         Guid courseId,
-        CancellationToken cancellationToken)
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default)
     {
         return Ok(await _sender.Send(
-            new GetCourseStudentsQuery(courseId),
+            new GetCourseStudentsQuery(courseId, pageNumber, pageSize),
             cancellationToken));
     }
 }
