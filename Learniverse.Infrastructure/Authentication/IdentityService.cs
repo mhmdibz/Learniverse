@@ -37,6 +37,29 @@ public class IdentityService : IIdentityService
         return user?.FullName;
     }
 
+    public Task<RegisterResult> CreateStudentUserAsync(string fullName, string userName, string email, string password, CancellationToken cancellationToken) =>
+        CreateUserWithRoleAsync(fullName, userName, email, password, Roles.Student, false, cancellationToken);
+
+    public Task<RegisterResult> CreateInstructorUserAsync(string fullName, string userName, string email, string password, CancellationToken cancellationToken) =>
+        CreateUserWithRoleAsync(fullName, userName, email, password, Roles.Instructor, true, cancellationToken);
+
+    private async Task<RegisterResult> CreateUserWithRoleAsync(string fullName, string userName, string email, string password, string role, bool emailConfirmed, CancellationToken cancellationToken)
+    {
+        if (!await _roleManager.RoleExistsAsync(role))
+            return RegisterResult.Failure(new[] { $"{role} role does not exist." });
+
+        var user = new ApplicationUser { UserName = userName, Email = email, FullName = fullName, EmailConfirmed = emailConfirmed };
+        var createResult = await _userManager.CreateAsync(user, password);
+        if (!createResult.Succeeded)
+            return RegisterResult.Failure(createResult.Errors.Select(error => error.Description).ToArray());
+
+        var roleResult = await _userManager.AddToRoleAsync(user, role);
+        if (!roleResult.Succeeded)
+            return RegisterResult.Failure(roleResult.Errors.Select(error => error.Description).ToArray());
+
+        return RegisterResult.Success(user.Id);
+    }
+
     public async Task<RegisterResult>
     RegisterStudentAsync(
             string fullName,

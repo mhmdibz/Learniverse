@@ -41,7 +41,11 @@ public sealed class RegisterCommandHandler
         RegisterCommand request,
         CancellationToken cancellationToken)
     {
-        var result = await _identityService.RegisterStudentAsync(
+        await _unitOfWork.BeginTransactionAsync(cancellationToken);
+        var transactionCompleted = false;
+        try
+        {
+        var result = await _identityService.CreateStudentUserAsync(
             request.FullName,
             request.UserName,
             request.Email,
@@ -58,6 +62,8 @@ public sealed class RegisterCommandHandler
         var profile = StudentProfile.Create(result.UserId!);
         await _studentProfileRepository.AddAsync(profile, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+        await _unitOfWork.CommitTransactionAsync(cancellationToken);
+        transactionCompleted = true;
 
         var token = await _identityService
             .GenerateEmailConfirmationTokenAsync(
@@ -99,5 +105,12 @@ public sealed class RegisterCommandHandler
         }
 
         return result.UserId!;
+        }
+        catch
+        {
+            if (!transactionCompleted)
+                await _unitOfWork.RollbackTransactionAsync(CancellationToken.None);
+            throw;
+        }
     }
 }

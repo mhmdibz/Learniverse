@@ -27,7 +27,11 @@ public sealed class CreateTeacherCommandHandler
         CreateTeacherCommand request,
         CancellationToken cancellationToken)
     {
-        var registration = await _identityService.RegisterInstructorAsync(
+        await _unitOfWork.BeginTransactionAsync(cancellationToken);
+        var transactionCompleted = false;
+        try
+        {
+        var registration = await _identityService.CreateInstructorUserAsync(
             request.FullName,
             request.UserName,
             request.Email,
@@ -45,6 +49,8 @@ public sealed class CreateTeacherCommandHandler
 
         await _teacherProfileRepository.AddAsync(profile, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+        await _unitOfWork.CommitTransactionAsync(cancellationToken);
+        transactionCompleted = true;
 
         return new CreateTeacherResponse(
             registration.UserId!,
@@ -55,5 +61,12 @@ public sealed class CreateTeacherCommandHandler
             request.Specialization,
             request.Bio,
             request.ExperienceYears);
+        }
+        catch
+        {
+            if (!transactionCompleted)
+                await _unitOfWork.RollbackTransactionAsync(CancellationToken.None);
+            throw;
+        }
     }
 }
