@@ -37,6 +37,29 @@ public class IdentityService : IIdentityService
         return user?.FullName;
     }
 
+    public Task<RegisterResult> CreateStudentUserAsync(string fullName, string userName, string email, string password, CancellationToken cancellationToken) =>
+        CreateUserWithRoleAsync(fullName, userName, email, password, Roles.Student, false, cancellationToken);
+
+    public Task<RegisterResult> CreateInstructorUserAsync(string fullName, string userName, string email, string password, CancellationToken cancellationToken) =>
+        CreateUserWithRoleAsync(fullName, userName, email, password, Roles.Instructor, true, cancellationToken);
+
+    private async Task<RegisterResult> CreateUserWithRoleAsync(string fullName, string userName, string email, string password, string role, bool emailConfirmed, CancellationToken cancellationToken)
+    {
+        if (!await _roleManager.RoleExistsAsync(role))
+            return RegisterResult.Failure(new[] { $"{role} role does not exist." });
+
+        var user = new ApplicationUser { UserName = userName, Email = email, FullName = fullName, EmailConfirmed = emailConfirmed };
+        var createResult = await _userManager.CreateAsync(user, password);
+        if (!createResult.Succeeded)
+            return RegisterResult.Failure(createResult.Errors.Select(error => error.Description).ToArray());
+
+        var roleResult = await _userManager.AddToRoleAsync(user, role);
+        if (!roleResult.Succeeded)
+            return RegisterResult.Failure(roleResult.Errors.Select(error => error.Description).ToArray());
+
+        return RegisterResult.Success(user.Id);
+    }
+
     public async Task<RegisterResult>
     RegisterStudentAsync(
             string fullName,
@@ -109,6 +132,60 @@ public class IdentityService : IIdentityService
             throw;
         }
     }
+    public async Task<RegisterResult> RegisterInstructorAsync(
+        string fullName,
+        string userName,
+        string email,
+        string password,
+        CancellationToken cancellationToken)
+    {
+        if (!await _roleManager.RoleExistsAsync(Roles.Instructor))
+        {
+            return RegisterResult.Failure(new[] { "Instructor role does not exist." });
+        }
+
+        await _unitOfWork.BeginTransactionAsync(cancellationToken);
+        var transactionCompleted = false;
+
+        try
+        {
+            var user = new ApplicationUser
+            {
+                UserName = userName,
+                Email = email,
+                FullName = fullName,
+                EmailConfirmed = true
+            };
+
+            var createResult = await _userManager.CreateAsync(user, password);
+            if (!createResult.Succeeded)
+            {
+                await _unitOfWork.RollbackTransactionAsync(cancellationToken);
+                transactionCompleted = true;
+                return RegisterResult.Failure(createResult.Errors.Select(error => error.Description).ToArray());
+            }
+
+            var roleResult = await _userManager.AddToRoleAsync(user, Roles.Instructor);
+            if (!roleResult.Succeeded)
+            {
+                await _unitOfWork.RollbackTransactionAsync(cancellationToken);
+                transactionCompleted = true;
+                return RegisterResult.Failure(roleResult.Errors.Select(error => error.Description).ToArray());
+            }
+
+            await _unitOfWork.CommitTransactionAsync(cancellationToken);
+            transactionCompleted = true;
+            return RegisterResult.Success(user.Id);
+        }
+        catch
+        {
+            if (!transactionCompleted)
+                await _unitOfWork.RollbackTransactionAsync(CancellationToken.None);
+
+            throw;
+        }
+    }
+
     public async Task<AuthenticationResult> AuthenticateAsync(
      string identifier,
      string password,

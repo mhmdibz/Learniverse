@@ -11,7 +11,7 @@ public class AppDbContextFactory : IDesignTimeDbContextFactory<AppDbContext>
         var optionsBuilder = new DbContextOptionsBuilder<AppDbContext>();
 
         optionsBuilder.UseSqlServer(
-     "Server=127.0.0.1,1433;Database=LearniverseDb;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True");
+     "Server=localhost;Database=LearniverseDb;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True;Encrypt=True");
         return new AppDbContext(optionsBuilder.Options);
     }
 }

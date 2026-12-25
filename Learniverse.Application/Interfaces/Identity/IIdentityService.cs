@@ -4,11 +4,11 @@ public interface IIdentityService
 {
     Task<string?> GetFullNameAsync(string userId);
 
-    Task<RegisterResult> RegisterStudentAsync(
-        string fullName,
-        string userName,
-        string email,
-        string password,
+    Task<RegisterResult> CreateStudentUserAsync(
+        string fullName, string userName, string email, string password,
+        CancellationToken cancellationToken);
+    Task<RegisterResult> CreateInstructorUserAsync(
+        string fullName, string userName, string email, string password,
         CancellationToken cancellationToken);
     Task<AuthenticationResult> AuthenticateAsync(
         string identifier,

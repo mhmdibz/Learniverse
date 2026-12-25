@@ -28,6 +28,8 @@ public class AppDbContext
     public DbSet<Enrollment> Enrollments => Set<Enrollment>();
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<StudentProfile> StudentProfiles => Set<StudentProfile>();
+    public DbSet<TeacherProfile> TeacherProfiles => Set<TeacherProfile>();
 
     public override async Task<int> SaveChangesAsync(
         CancellationToken cancellationToken = default)

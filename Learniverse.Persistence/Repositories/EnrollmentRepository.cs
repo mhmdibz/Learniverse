@@ -64,6 +64,50 @@ public sealed class EnrollmentRepository : IEnrollmentRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<PagedResult<InstructorStudentDto>?> GetInstructorCourseStudentsAsync(
+        string instructorId,
+        Guid courseId,
+        bool isAdmin,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        var canAccessCourse = await _context.Courses
+            .AnyAsync(
+                course => course.Id == courseId &&
+                    (isAdmin || course.InstructorId == instructorId),
+                cancellationToken);
+
+        if (!canAccessCourse)
+            return null;
+
+        var query = (
+            from enrollment in _context.Enrollments.AsNoTracking()
+            join user in _context.Users.AsNoTracking()
+                on enrollment.StudentId equals user.Id
+            join profile in _context.StudentProfiles.AsNoTracking()
+                on enrollment.StudentId equals profile.UserId into profiles
+            from profile in profiles.DefaultIfEmpty()
+            where enrollment.CourseId == courseId
+            orderby enrollment.EnrolledAtUtc descending
+            select new InstructorStudentDto(
+                user.Id,
+                user.FullName,
+                user.Email!,
+                profile == null ? null : profile.AvatarUrl,
+                enrollment.Status,
+                enrollment.EnrolledAtUtc,
+                enrollment.CompletedAtUtc));
+
+        var totalCount = await query.CountAsync(cancellationToken);
+        var items = await query
+            .Skip((pageNumber - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        return new PagedResult<InstructorStudentDto>(items, pageNumber, pageSize, totalCount);
+    }
+
     public async Task AddAsync(
         Enrollment enrollment,
         CancellationToken cancellationToken)
